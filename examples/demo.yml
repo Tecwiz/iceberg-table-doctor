@@ -1,0 +1,15 @@
+# Config for the demo warehouse that examples/make_demo_warehouse.py builds.
+# Catalog properties go straight to PyIceberg's load_catalog. ${NAME} is read from the environment,
+# so a real catalog's credentials never sit in this file.
+catalog:
+  name: demo
+  properties:
+    type: sql
+    uri: sqlite:///${PWD}/demo-warehouse/catalog.db
+    warehouse: file://${PWD}/demo-warehouse
+tables:
+  - demo.healthy_orders
+  - demo.unhealthy_events
+fail_on: fail
+thresholds:
+  small_file_mb: 32

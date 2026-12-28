@@ -1,0 +1,51 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - name: Tests (rules, and real Iceberg tables in a local SQLite catalog)
+        run: pytest -q
+
+  action:
+    # Runs this repository's own GitHub Action on the demo warehouse: the healthy table must pass,
+    # the unhealthy one must fail, and the report must reach the job summary.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "pyiceberg[pyarrow,sql-sqlite]>=0.9"
+      - name: Build the demo warehouse
+        run: python examples/make_demo_warehouse.py demo-warehouse
+      - name: Doctor on the demo (expected to fail on the unhealthy table)
+        id: doctor
+        continue-on-error: true
+        uses: ./
+        with:
+          config: examples/demo.yml
+          pyiceberg-extras: sql-sqlite
+      - name: Check the result
+        env:
+          STATUS: ${{ steps.doctor.outputs.status }}
+          CODE: ${{ steps.doctor.outputs.exit-code }}
+        run: |
+          echo "status=$STATUS exit-code=$CODE"
+          test "$STATUS" = fail
+          test "$CODE" = 1

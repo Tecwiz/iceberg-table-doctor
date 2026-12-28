@@ -1,0 +1,54 @@
+name: Iceberg table doctor
+description: Checks Apache Iceberg tables for small files, overdue snapshot expiry, orphan files, partition skew and manifest build-up.
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  config:
+    description: Path to the iceberg-doctor config file (catalog, tables, thresholds).
+    default: .iceberg-doctor.yml
+  fail-on:
+    description: Fail the step at this level or worse. One of warn, fail, never.
+    default: fail
+  pyiceberg-extras:
+    description: Extra PyIceberg packages your catalog needs, comma-separated, for example "glue,s3fs" or "sql-sqlite".
+    default: ""
+
+outputs:
+  status:
+    description: Overall result, ok, warn or fail.
+    value: ${{ steps.check.outputs.status }}
+  exit-code:
+    description: 0 when the step passes under fail-on, 1 when it fails, 2 on a config or catalog error.
+    value: ${{ steps.check.outputs.exit_code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        EXTRAS: ${{ inputs.pyiceberg-extras }}
+      run: |
+        pip install --quiet "$ACTION_PATH"
+        if [ -n "$EXTRAS" ]; then pip install --quiet "pyiceberg[$EXTRAS]"; fi
+    - id: check
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set +e
+        iceberg-doctor check --config "$CONFIG" --fail-on never --format json --output "$RUNNER_TEMP/doctor.json" > /dev/null
+        iceberg-doctor check --config "$CONFIG" --fail-on "$FAIL_ON" --output "$RUNNER_TEMP/doctor.md"
+        code=$?
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f "$RUNNER_TEMP/doctor.json" ]; then
+          echo "status=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$RUNNER_TEMP/doctor.json")" >> "$GITHUB_OUTPUT"
+        fi
+        if [ -f "$RUNNER_TEMP/doctor.md" ]; then cat "$RUNNER_TEMP/doctor.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit $code
